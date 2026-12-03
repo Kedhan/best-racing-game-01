@@ -274,23 +274,43 @@ export function createRenderer(canvas) {
     context.save();
     context.translate(car.x, car.y);
     context.rotate(car.angle);
-    // Nitro flame: a bright cone behind the car, plus a white core.
+    // Nitro flame: a long three-layer cone behind the car — a soft outer
+    // glow, the orange flame, and a white-hot core — plus a bright exhaust
+    // bloom, so a boost reads at a glance even in a still screenshot.
     if (car.nitroGlow > 0.05) {
-      const flick = 0.75 + Math.random() * 0.5;
-      context.fillStyle = PALETTE.flame;
-      context.globalAlpha = Math.min(1, car.nitroGlow) * 0.9;
+      const glow = Math.min(1, car.nitroGlow);
+      const flick = 0.8 + Math.random() * 0.45;
+      const rear = -CAR.length / 2;
+      // Outer glow cone.
+      context.fillStyle = `rgba(255, 122, 26, ${0.32 * glow})`;
       context.beginPath();
-      context.moveTo(-CAR.length / 2, -9);
-      context.lineTo(-CAR.length / 2 - 46 * flick, 0);
-      context.lineTo(-CAR.length / 2, 9);
+      context.moveTo(rear, -20);
+      context.lineTo(rear - 118 * flick, 0);
+      context.lineTo(rear, 20);
       context.closePath();
       context.fill();
+      // Main flame.
+      context.fillStyle = PALETTE.flame;
+      context.globalAlpha = glow * 0.95;
+      context.beginPath();
+      context.moveTo(rear, -12);
+      context.lineTo(rear - 86 * flick, 0);
+      context.lineTo(rear, 12);
+      context.closePath();
+      context.fill();
+      // White-hot core.
       context.fillStyle = PALETTE.flameCore;
       context.beginPath();
-      context.moveTo(-CAR.length / 2, -5);
-      context.lineTo(-CAR.length / 2 - 30 * flick, 0);
-      context.lineTo(-CAR.length / 2, 5);
+      context.moveTo(rear, -6);
+      context.lineTo(rear - 56 * flick, 0);
+      context.lineTo(rear, 6);
       context.closePath();
+      context.fill();
+      // Exhaust bloom.
+      context.globalAlpha = 0.55 * glow;
+      context.fillStyle = '#ffb450';
+      context.beginPath();
+      context.arc(rear, 0, 11, 0, Math.PI * 2);
       context.fill();
       context.globalAlpha = 1;
     }
@@ -326,17 +346,21 @@ export function createRenderer(canvas) {
     void dt;
   }
 
-  function drawSpeedLines(player) {
+  // Speed streaks radiate from the player's car while boosting — centred on
+  // the car (not the frame), longer and brighter than the first pass, so
+  // the rush of a nitro run reads in a still frame.
+  function drawSpeedLines(player, cam) {
     if (player.nitroGlow <= 0.05) return;
+    const cx = VIEW.width / 2 + (player.x - cam.x) * cam.scale;
+    const cy = VIEW.height / 2 + (player.y - cam.y) * cam.scale;
     context.save();
-    context.strokeStyle = `rgba(255, 240, 200, ${0.5 * player.nitroGlow})`;
-    context.lineWidth = 3;
-    const cx = VIEW.width / 2;
-    const cy = VIEW.height / 2;
-    for (let i = 0; i < 10; i += 1) {
-      const a = (i / 10) * Math.PI * 2 + 0.31;
-      const r0 = 260 + (i % 3) * 40;
-      const r1 = r0 + 70 + Math.random() * 60;
+    context.strokeStyle = `rgba(255, 240, 200, ${0.62 * player.nitroGlow})`;
+    context.lineWidth = 4;
+    context.lineCap = 'round';
+    for (let i = 0; i < 18; i += 1) {
+      const a = (i / 18) * Math.PI * 2 + 0.31;
+      const r0 = 110 + (i % 3) * 45;
+      const r1 = r0 + 120 + Math.random() * 140;
       context.beginPath();
       context.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
       context.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
@@ -433,16 +457,41 @@ export function createRenderer(canvas) {
     text(prompt, VIEW.width / 2, y + height - 34, 24, PALETTE.gold, 'center');
   }
 
+  // The start lights live in a dark gantry panel with a gold rim — a piece
+  // of race UI, never loose discs on the asphalt (the first pass drew three
+  // bare 26px circles that read as red boulders sitting on the track).
   function drawCountdown(number) {
     context.textBaseline = 'alphabetic';
     const labels = ['3', '2', '1', 'GO!'];
     const label = labels[Math.max(0, Math.min(3, number))];
-    text(label, VIEW.width / 2, VIEW.height / 2 - 40, 120, number === 3 ? '#7dff6a' : PALETTE.text, 'center', 'bold');
+    const panel = { x: VIEW.width / 2 - 150, y: VIEW.height / 2 - 150, w: 300, h: 150 };
+    context.fillStyle = PALETTE.panel;
+    context.strokeStyle = PALETTE.gold;
+    context.lineWidth = 2;
+    context.beginPath();
+    context.roundRect(panel.x, panel.y, panel.w, panel.h, 14);
+    context.fill();
+    context.stroke();
+    text(label, VIEW.width / 2, panel.y + 88, 88, number === 3 ? '#7dff6a' : PALETTE.text, 'center', 'bold');
     for (let i = 0; i < 3; i += 1) {
-      context.fillStyle = number > i ? '#ff3b30' : (number === 3 ? '#7dff6a' : '#3a2a30');
+      const lx = VIEW.width / 2 - 56 + i * 56;
+      const ly = panel.y + panel.h - 26;
+      const lit = number > i;
+      const green = number === 3;
+      // Dark housing ring first, then the lamp with a glow when lit.
+      context.fillStyle = '#1a0e14';
       context.beginPath();
-      context.arc(VIEW.width / 2 - 70 + i * 70, VIEW.height / 2 + 60, 26, 0, Math.PI * 2);
+      context.arc(lx, ly, 15, 0, Math.PI * 2);
       context.fill();
+      context.fillStyle = lit ? '#ff3b30' : (green ? '#7dff6a' : '#3a2a30');
+      if (lit || green) {
+        context.shadowColor = lit ? '#ff3b30' : '#7dff6a';
+        context.shadowBlur = 14;
+      }
+      context.beginPath();
+      context.arc(lx, ly, 11, 0, Math.PI * 2);
+      context.fill();
+      context.shadowBlur = 0;
     }
   }
 
@@ -504,7 +553,7 @@ export function createRenderer(canvas) {
       return;
     }
     drawHud(world, track, ui.best);
-    drawSpeedLines(world.player());
+    drawSpeedLines(world.player(), ui.camera);
     if (screen === SCREEN_COUNTDOWN) drawCountdown(ui.countdown);
     else if (screen === SCREEN_PAUSED) drawPanel('Paused', ['The canyon waits.'], 'Press P to resume');
     else if (screen === SCREEN_OVER) {

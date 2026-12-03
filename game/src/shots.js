@@ -50,26 +50,37 @@ export function stageShot(name, world, track) {
     return {
       screen: SCREEN_COUNTDOWN,
       // Countdown 2 shows "1" with two red lights lit — the tensest beat
-      // before GO. (Countdown 0 would show "3" with all three lights dark,
-      // which reads as boulders sitting on the track.)
+      // before GO. The camera sits tight on the grid (scale 0.62) and a
+      // little north of it, so the four cars, the checkered line and the
+      // first corner fill the frame and the dead dirt south of the straight
+      // stays out of it; the lights themselves now live in a gantry panel
+      // (see render.js), not as bare discs on the asphalt.
       countdown: 2,
-      camera: { x: line.x + 260, y: line.y - 60, scale: 0.42 },
+      camera: { x: line.x + 200, y: line.y - 200, scale: 0.62 },
       best: 0,
     };
   }
   if (name === 'nitro') {
-    // Drive until the player lights a boost pad mid-race, then freeze on
-    // the flame. The first pad sits 300px past the grid and fires at ~0.7s,
-    // which would stage the start, not a nitro moment — so only accept a
-    // boost once the race is properly under way (pad 2, Canyon Straight).
+    // Drive until the player lights the Canyon Straight pad (pad 2) mid-race
+    // and a rival is close enough to share the frame, then freeze on the
+    // flame. The first pad sits 300px past the grid and fires at ~0.7s,
+    // which would stage the start, not a nitro moment — and a boost at the
+    // line on lap 2 is the same trap, so the break requires the player's
+    // distance to sit on pad 2 itself.
+    const pad2 = track.pads[1].dist;
+    const onPad2 = (dist) => {
+      let diff = Math.abs(dist - pad2);
+      diff = Math.min(diff, track.length - diff);
+      return diff < track.pads[1].radius + 120;
+    };
     const limit = Math.floor(NITRO_LIMIT_SECONDS / STEP);
     for (let i = 0; i < limit; i += 1) {
       const player = world.player();
       world.step(STEP, autopilot(track, player), true);
-      if (player.nitroGlow > 0.6 && player.raceTime > 10) break;
+      if (player.nitroGlow > 0.6 && player.raceTime > 10 && onPad2(player.dist)) break;
     }
     const player = world.player();
-    if (player.nitroGlow <= 0.05) {
+    if (player.nitroGlow <= 0.05 || !onPad2(player.dist)) {
       // Fallback: park the player on pad 2, boost lit, if the drive missed it.
       const pad = track.at(track.pads[1].dist);
       player.x = pad.x;
@@ -80,11 +91,26 @@ export function stageShot(name, world, track) {
       player.speed = 560;
       player.lap = 2;
     }
+    // A rival must share the frame: if the nearest one is too far back,
+    // stage it onto the straight just ahead of the player.
+    const rivals = world.state.cars.filter((c) => !c.isPlayer);
+    let nearest = rivals[0];
+    for (const rival of rivals) {
+      if (Math.hypot(rival.x - player.x, rival.y - player.y) < Math.hypot(nearest.x - player.x, nearest.y - player.y)) nearest = rival;
+    }
+    if (Math.hypot(nearest.x - player.x, nearest.y - player.y) > 650) {
+      const ahead = track.at(player.dist + 380);
+      nearest.x = ahead.x;
+      nearest.y = ahead.y;
+      nearest.angle = Math.atan2(ahead.ty, ahead.tx);
+      nearest.speed = 520;
+      nearest.sampleIndex = track.locate(ahead.x, ahead.y).index;
+    }
     const car = world.player();
     return {
       screen: SCREEN_PLAY,
       countdown: 0,
-      camera: { x: car.x + Math.cos(car.angle) * 240, y: car.y + Math.sin(car.angle) * 240, scale: 0.62 },
+      camera: { x: car.x + Math.cos(car.angle) * 120, y: car.y + Math.sin(car.angle) * 120, scale: 0.8 },
       best: 0,
     };
   }
